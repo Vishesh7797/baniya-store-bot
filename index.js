@@ -65,10 +65,12 @@ async function connect() {
     if (connection === "close") {
       outbound.setConnected(false);
       const code = lastDisconnect?.error?.output?.statusCode;
-      // Never linked yet (QR or code timed out, or a failed link): keep
-      // offering fresh QR codes instead of giving up.
-      if (code === DisconnectReason.loggedOut && sock.authState.creds.registered) {
-        console.error("[wa] logged out: wipe the volume, set PAIRING_PHONE and redeploy (see README).");
+      // 401 = this login is dead (logged out, or a half-finished link).
+      // Clear it and start fresh, so /link shows a new QR. No volume wipe needed.
+      if (code === DisconnectReason.loggedOut) {
+        console.error("[wa] login is dead (401): clearing it, a new QR will be on /link");
+        try { require("fs").rmSync(AUTH_DIR, { recursive: true, force: true }); } catch (e) { console.error("[wa] clear failed:", e.message); }
+        setTimeout(connect, 3000);
       } else {
         console.log(`[wa] disconnected (${code}), reconnecting in 5s`);
         setTimeout(connect, 5000);
