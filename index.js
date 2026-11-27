@@ -1,0 +1,121 @@
+require("dotenv").config();
+const {
+  default: makeWASocket, useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion
+} = require("@whiskeysockets/baileys");
+const pino = require("pino");
+const qrcode = require("qrcode-terminal");
+const express = require("express");
+const path = require("path");
+
+const cfg = require("./config");
+const sheets = require("./services/sheets");
+const state = require("./services/state");
+const outbound = require("./utils/outbound");
+const inbound = require("./utils/inbound");
+const { jidToPhone } = require("./utils/parse");
+const { handleDM, handlePlaceholder, handleOwnMessage, checkPartials } = require("./handlers/dmHandler");
+const { handleSelf } = require("./handlers/selfCommands");
+const VERSION = require("./package.json").version;
+
+// The WhatsApp login lives here (Railway volume mounted at /data).
+// Never change AUTH_DIR or detach the volume: the number would have to be linked again.
+const AUTH_DIR = process.env.AUTH_DIR || "./auth";
+let pairingCode = null;
+let lastQr = null;
+
+outbound.onSend((jid, content, meta) => {
+  const number = meta.number || jidToPhone(jid);
+  if (number && !meta.alert) sheets.logMessage(number, cfg.dryRun() ? "OUT (dry run)" : "OUT", content.text || "[media]");
+});
+
+function isSelfChat(sock, jid) {
+  const me = sock.user || {};
+  const ids = [me.id, me.lid].filter(Boolean).map(j => j.split(":")[0].split("@")[0]);
+  return ids.includes(String(jid).split("@")[0]) || jidToPhone(jid) === cfg.BOT_PHONE;
+}
+
+async function connect() {
+  const { state: auth, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
+  const { version } = await fetchLatestBaileysVersion();
+  const sock = makeWASocket({ version, auth, logger: pino({ level: "warn" }), markOnlineOnConnect: false });
+  outbound.bind(sock);
+  sock.ev.on("creds.update", saveCreds);
+
+  // First link: an 8-character code for "Link with phone number instead".
+  if (!sock.authState.creds.registered && process.env.PAIRING_PHONE) {
+    setTimeout(async () => {
+      try {
+        pairingCode = await sock.requestPairingCode(process.env.PAIRING_PHONE.replace(/\D/g, ""));
+        console.log(`\n==============================\nPAIRING CODE: ${pairingCode}\n==============================\n`);
+      } catch (e) { console.error("[wa] pairing code failed:", e.message); }
+    }, 4000);
+  }
+
+  sock.ev.on("connection.update", ({ connection, lastDisconnect, qr }) => {
+    if (qr && !process.env.PAIRING_PHONE) {
+      lastQr = qr;
+      console.log("Scan this QR on the bot phone (WhatsApp, Linked devices):");
+      qrcode.generate(qr, { small: true });
+    }
+    if (connection === "open") {
+      pairingCode = null; lastQr = null;
+      outbound.setConnected(true);
+      console.log("[wa] connected");
+    }
+    if (connection === "close") {
+      outbound.setConnected(false);
+      const code = lastDisconnect?.error?.output?.statusCode;
+      if (code === DisconnectReason.loggedOut) {
+        console.error("[wa] logged out: wipe the volume, set PAIRING_PHONE and redeploy (see README).");
+      } else {
+        console.log(`[wa] disconnected (${code}), reconnecting in 5s`);
+        setTimeout(connect, 5000);
+      }
+    }
+  });
+
+  sock.ev.on("messages.upsert", async ({ messages, type }) => {
+    if (type !== "notify") return;
+    for (const msg of messages) {
+      try {
+        const jid = msg.key.remoteJid;
+        if (!jid || jid === "status@broadcast" || jid.endsWith("@g.us") || jid.endsWith("@newsletter")) continue;
+        if (!msg.message) {
+          if (inbound.isPlaceholder(msg)) handlePlaceholder(sock, msg);
+          continue;
+        }
+        if (msg.key.fromMe) {
+          if (outbound.isOwnSend(msg.key.id)) continue;
+          const m = inbound.unwrap(msg.message);
+          const text = m.conversation || m.extendedTextMessage?.text || "";
+          if (isSelfChat(sock, jid)) await handleSelf(text);
+          else if (text || m.imageMessage || m.audioMessage) await handleOwnMessage(msg);
+          continue;
+        }
+        await handleDM(sock, msg);
+      } catch (e) {
+        console.error("[router] handler error:", e);
+      }
+    }
+  });
+}
+
+async function main() {
+  await sheets.init();
+  state.init(path.dirname(AUTH_DIR));
+  await connect();
+  setInterval(() => { try { checkPartials(); } catch (e) { console.error("[partials]", e.message); } }, 10 * 60 * 1000);
+
+  const app = express();
+  app.get("/", (_req, res) => {
+    const wa = outbound.isConnected();
+    let body = `baniya-store-bot ${wa ? "ok" : "WHATSAPP OFFLINE"} v${VERSION} wa=${wa ? "connected" : "OFFLINE"} ` +
+      `paused=${state.paused() ? "yes" : "no"} dry_run=${cfg.dryRun() ? "on" : "off"} sellers=${sheets.all().length}`;
+    if (!wa && pairingCode) body += `\n\nPAIRING CODE: ${pairingCode}\nWhatsApp > Linked devices > Link a device > Link with phone number instead`;
+    else if (!wa && lastQr) body += "\n\nNot linked yet: open the deploy logs and scan the QR.";
+    res.type("text/plain").send(body);
+  });
+  app.listen(process.env.PORT || 3000, () => console.log("[http] health endpoint up"));
+}
+
+main().catch(e => { console.error("fatal:", e); process.exit(1); });
