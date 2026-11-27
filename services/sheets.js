@@ -140,4 +140,6 @@ async function flush() {
   }
 }
 
-module.exports = { init, get, all, upsert, logMessage, flush, istStamp, HEADER };
+const connected = () => !!api;
+
+module.exports = { connected, init, get, all, upsert, logMessage, flush, istStamp, HEADER };
