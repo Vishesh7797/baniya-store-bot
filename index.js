@@ -52,8 +52,8 @@ async function connect() {
   }
 
   sock.ev.on("connection.update", ({ connection, lastDisconnect, qr }) => {
+    if (qr) lastQr = qr;
     if (qr && !process.env.PAIRING_PHONE) {
-      lastQr = qr;
       console.log("Scan this QR on the bot phone (WhatsApp, Linked devices):");
       qrcode.generate(qr, { small: true });
     }
@@ -65,7 +65,9 @@ async function connect() {
     if (connection === "close") {
       outbound.setConnected(false);
       const code = lastDisconnect?.error?.output?.statusCode;
-      if (code === DisconnectReason.loggedOut) {
+      // Never linked yet (QR or code timed out, or a failed link): keep
+      // offering fresh QR codes instead of giving up.
+      if (code === DisconnectReason.loggedOut && sock.authState.creds.registered) {
         console.error("[wa] logged out: wipe the volume, set PAIRING_PHONE and redeploy (see README).");
       } else {
         console.log(`[wa] disconnected (${code}), reconnecting in 5s`);
@@ -112,9 +114,22 @@ async function main() {
     let body = `baniya-store-bot ${wa ? "ok" : "WHATSAPP OFFLINE"} v${VERSION} wa=${wa ? "connected" : "OFFLINE"} ` +
       `paused=${state.paused() ? "yes" : "no"} dry_run=${cfg.dryRun() ? "on" : "off"} sellers=${sheets.all().length}`;
     if (!wa && pairingCode) body += `\n\nPAIRING CODE: ${pairingCode}\nWhatsApp > Linked devices > Link a device > Link with phone number instead`;
-    else if (!wa && lastQr) body += "\n\nNot linked yet: open the deploy logs and scan the QR.";
+    else if (!wa && lastQr) body += "\n\nNot linked yet: open /link on this address and scan the QR with the bot phone.";
     res.type("text/plain").send(body);
   });
+  // Linking page: the current QR as an image, refreshed every 5 s (WhatsApp
+  // rotates it about every 20 s). Open on a laptop, scan with the bot phone.
+  app.get("/link", async (_req, res) => {
+    const head = '<meta name="viewport" content="width=device-width"><meta http-equiv="refresh" content="5">' +
+      '<body style="font-family:sans-serif;text-align:center;padding:30px">';
+    if (outbound.isConnected()) return res.send(`${head}<h2>✅ WhatsApp is linked</h2></body>`);
+    if (!lastQr) return res.send(`${head}<h2>Waiting for a QR code…</h2><p>This page refreshes by itself.</p></body>`);
+    const svg = await require("qrcode").toString(lastQr, { type: "svg", margin: 2, width: 320 });
+    res.send(`${head}<h2>Scan with WhatsApp on 95220 72727</h2>` +
+      `<p>WhatsApp Business → Linked devices → Link a device → scan</p>` +
+      `<div style="width:320px;margin:auto">${svg}</div><p style="color:#888">Refreshes every 5 seconds</p></body>`);
+  });
+
   app.listen(process.env.PORT || 3000, () => console.log("[http] health endpoint up"));
 }
 
