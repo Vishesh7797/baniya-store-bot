@@ -119,6 +119,9 @@ async function main() {
     else if (!wa && lastQr) body += "\n\nNot linked yet: open /link on this address and scan the QR with the bot phone.";
     res.type("text/plain").send(body);
   });
+  // Ad images (public, so Meta can fetch them by URL).
+  app.use("/assets", express.static(path.join(__dirname, "public")));
+
   // Linking page: the current QR as an image, refreshed every 5 s (WhatsApp
   // rotates it about every 20 s). Open on a laptop, scan with the bot phone.
   app.get("/link", async (_req, res) => {
