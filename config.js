@@ -14,7 +14,7 @@ module.exports = {
     .split(",").map(s => s.replace(/\D/g, "")).filter(s => s.length >= 11),
 
   // The Google Sheet with the Sellers and Messages tabs.
-  SHEET_ID: process.env.SHEET_ID || "",
+  SHEET_ID: process.env.SHEET_ID || "1G_tW2-mQSZbOQYr2NE_us4g3VmI6RhLBbQmHfuy7QyM",
 
   SITE: "baniya.store",
 
