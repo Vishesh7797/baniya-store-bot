@@ -4,7 +4,6 @@
 
 const cfg = require("../config");
 const outbound = require("../utils/outbound");
-const { CATEGORIES } = require("../utils/messages");
 
 const yesNo = v => (v === "yes" ? "हाँ" : v === "no" ? "नहीं" : "-");
 
@@ -18,12 +17,14 @@ function post(text) {
 
 function card(rec) {
   return [
+    `नाम: ${rec.owner_name || rec.whatsapp_name || "-"}`,
     `दुकान: ${rec.shop_name || "-"}`,
-    `मालिक: ${rec.owner_name || rec.whatsapp_name || "-"}`,
-    `इलाका: ${rec.area || "-"}`,
-    `सामान: ${rec.category || "-"}`,
-    `होम डिलीवरी: ${yesNo(rec.home_delivery)}`,
+    `पता: ${rec.area || "-"}`,
+    `GST: ${yesNo(rec.gst)}`,
+    `ईमेल: ${rec.email && rec.email !== "none" ? rec.email : "-"}`,
     `WhatsApp ऑर्डर: ${yesNo(rec.whatsapp_orders)}`,
+    `होम डिलीवरी: ${yesNo(rec.home_delivery)}`,
+    `कहाँ तक: ${rec.reach || "-"}`,
     `📞 +${rec.number}`,
     rec.source === "ad" ? "आया: Facebook/Instagram ad से" : ""
   ].filter(Boolean).join("\n");
@@ -34,4 +35,4 @@ const partial = rec => post(`⏳ *अधूरा फ़ॉर्म* (जवा
 const message = (rec, text) =>
   post(`💬 *${rec.shop_name || rec.whatsapp_name || "नया नंबर"}* का संदेश\n📞 +${rec.number}\n\n"${String(text).slice(0, 500)}"`);
 
-module.exports = { post, newSeller, partial, message, card, CATEGORIES };
+module.exports = { post, newSeller, partial, message, card };

@@ -12,7 +12,7 @@ const MESSAGES = "Messages";
 const HEADER = [
   "first_seen", "number", "whatsapp_name", "language", "shop_name", "owner_name",
   "area", "category", "home_delivery", "whatsapp_orders", "status", "source",
-  "completed_at", "alerted", "notes", "updated_at"
+  "completed_at", "alerted", "notes", "updated_at", "gst", "email", "reach"
 ];
 const MSG_HEADER = ["time", "number", "direction", "text"];
 

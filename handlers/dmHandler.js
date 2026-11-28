@@ -1,7 +1,9 @@
-// Seller sign-up flow, one chat at a time.
+// Seller sign-up flow, one chat at a time (Papa's flow, 28 Nov 2026).
 //
-// NEW -> ASK_LANG -> ASK_SHOP -> ASK_OWNER -> ASK_AREA -> ASK_CATEGORY
-//     -> ASK_DELIVERY -> ASK_WA_ORDERS -> DONE
+// NEW -> ASK_OPEN (want an ONDC store? yes/no)
+//   no  -> DECLINED (a later "हाँ" / "1" / "yes" starts the questions)
+//   yes -> ASK_OWNER -> ASK_SHOP -> ASK_GST -> ASK_ADDRESS -> ASK_EMAIL
+//          -> ASK_WA_ORDERS -> ASK_DELIVERY -> ASK_REACH -> DONE
 // Side statuses: OPTED_OUT (said stop), HUMAN (someone typed in this chat
 // from the phone: the bot stays quiet), MUTED (looked like another bot).
 
@@ -14,20 +16,19 @@ const outbound = require("../utils/outbound");
 const inbound = require("../utils/inbound");
 const loopGuard = require("../utils/loopGuard");
 const { jidToPhone } = require("../utils/parse");
-const { T, CATEGORIES } = require("../utils/messages");
+const { T, REACH } = require("../utils/messages");
 
-const STEPS = ["ASK_SHOP", "ASK_OWNER", "ASK_AREA", "ASK_CATEGORY", "ASK_DELIVERY", "ASK_WA_ORDERS"];
-const QUESTION_KEY = {
-  ASK_SHOP: "shop", ASK_OWNER: "owner", ASK_AREA: "area",
-  ASK_CATEGORY: "category", ASK_DELIVERY: "delivery", ASK_WA_ORDERS: "waOrders"
+const STEPS = ["ASK_OWNER", "ASK_SHOP", "ASK_GST", "ASK_ADDRESS", "ASK_EMAIL", "ASK_WA_ORDERS", "ASK_DELIVERY", "ASK_REACH"];
+const QUESTION = {
+  ASK_OWNER: T.owner, ASK_SHOP: T.shop, ASK_GST: T.gst, ASK_ADDRESS: T.address,
+  ASK_EMAIL: T.email, ASK_WA_ORDERS: T.waOrders, ASK_DELIVERY: T.delivery, ASK_REACH: T.reach
 };
 const FIELD = {
-  ASK_SHOP: "shop_name", ASK_OWNER: "owner_name", ASK_AREA: "area",
-  ASK_CATEGORY: "category", ASK_DELIVERY: "home_delivery", ASK_WA_ORDERS: "whatsapp_orders"
+  ASK_OWNER: "owner_name", ASK_SHOP: "shop_name", ASK_GST: "gst", ASK_ADDRESS: "area",
+  ASK_EMAIL: "email", ASK_WA_ORDERS: "whatsapp_orders", ASK_DELIVERY: "home_delivery", ASK_REACH: "reach"
 };
-const CHOICE_MAX = { ASK_CATEGORY: 5, ASK_DELIVERY: 2, ASK_WA_ORDERS: 2 };
+const YES_NO = new Set(["ASK_GST", "ASK_WA_ORDERS", "ASK_DELIVERY"]);
 
-const langMisses = new Map();     // number -> wrong answers to the language question
 const lastAfterReply = new Map(); // number -> ms of the last "team will call" reply
 const placeholderTimers = new Map();
 
@@ -49,36 +50,31 @@ function isStop(t) {
     /\b(don'?t message|not interested)\b/.test(s) && s.length < 40;
 }
 
-function parseLang(t) {
-  const s = t.toLowerCase();
-  if (/^1\b/.test(s) || /हिंदी|हिन्दी|hindi/.test(s)) return "hi";
-  if (/^2\b/.test(s) || /^(english|eng|अंग्रेज़ी|अंग्रेजी)/.test(s)) return "en";
+const END = "(?=$|[\\s,.!।🙏👍])";
+const YES_RE = new RegExp(`^(1|ha+n?|haa|yes|y|ji|ok|okay|हाँ|हां|हा|जी|जी हाँ|ठीक है|बिल्कुल)${END}`, "iu");
+const NO_RE = new RegExp(`^(2|no|nahi|nhi|na|नहीं|नही|ना|nahin)${END}`, "iu");
+function parseYesNo(t) {
+  const s = t.trim();
+  if (YES_RE.test(s)) return "yes";
+  if (NO_RE.test(s)) return "no";
   return null;
 }
 
-function parseChoice(step, t) {
+function parseReach(t) {
+  const m = /^\s*([1-4])\b/.exec(t);
+  if (m) return Number(m[1]);
   const s = t.toLowerCase();
-  const max = CHOICE_MAX[step];
-  const m = /^\s*(\d)\b/.exec(s);
-  if (m) {
-    const n = Number(m[1]);
-    return n >= 1 && n <= max ? n : null;
-  }
-  if (max === 2) {
-    const END = "(?=$|[\\s,.!])";
-    if (new RegExp(`^(ha+n?|haa|yes|y|ji|हाँ|हां|हा|जी|ok)${END}`, "u").test(s)) return 1;
-    if (new RegExp(`^(no|nahi|nhi|na|नहीं|नही|ना)${END}`, "u").test(s)) return 2;
-    return null;
-  }
-  // Category by word
-  const words = [
-    /kirana|किराना|general|जनरल|grocery|ग्रोसरी|provision/,
-    /dairy|डेयरी|milk|दूध|doodh/,
-    /fruit|फल|sabzi|sabji|सब्ज़ी|सब्जी|vegetable/,
-    /medical|मेडिकल|pharma|chemist|दवा/
-  ];
-  const i = words.findIndex(r => r.test(s));
-  return i >= 0 ? i + 1 : null;
+  if (/भारत|india/.test(s)) return 4;
+  if (/मध्य|\bmp\b|madhya/.test(s)) return 3;
+  if (/इंदौर|indore/.test(s)) return 2;
+  if (/क्षेत्र|area|इलाक/.test(s)) return 1;
+  return null;
+}
+
+function parseEmail(t) {
+  if (NO_RE.test(t.trim()) || /^(नहीं है|nahi hai|no email|none)$/i.test(t.trim())) return "none";
+  const m = /[\w.+-]+@[\w-]+(\.[\w-]+)+/.exec(t);
+  return m ? m[0].toLowerCase() : null;
 }
 
 function looksLikeQuestion(t) {
@@ -104,7 +100,11 @@ function say(jid, number, text) {
   return outbound.send(jid, { text }, { number });
 }
 
-function question(lang, step) { return T[lang][QUESTION_KEY[step]]; }
+async function startQuestions(jid, number) {
+  await sheets.upsert(number, { status: "ASK_OWNER", language: "hi" });
+  await say(jid, number, T.start);
+  return say(jid, number, T.owner);
+}
 
 // ---------- the flow ----------
 
@@ -142,41 +142,49 @@ async function handleDM(sock, msg) {
 
   if (text && isStop(text)) {
     await sheets.upsert(number, { status: "OPTED_OUT" });
-    return say(jid, number, T[(rec && rec.language) || "hi"].stopped);
+    return say(jid, number, T.stopped);
   }
 
-  // First contact
-  if (!rec || !rec.status || rec.status === "NEW") {
+  // First contact (or someone from the old flow who never finished): welcome.
+  if (!rec || !rec.status || rec.status === "NEW" || /^ASK_(LANG|CATEGORY|AREA)$/.test(rec.status)) {
     inbound.rememberFirst(number, fp);
-    rec = await sheets.upsert(number, {
-      status: "ASK_LANG", whatsapp_name: msg.pushName || "", source: sourceOf(msg)
+    await sheets.upsert(number, {
+      status: "ASK_OPEN", whatsapp_name: msg.pushName || (rec && rec.whatsapp_name) || "",
+      source: (rec && rec.source) || sourceOf(msg), language: "hi"
     });
-    // A first message already in Devanagari: Hindi, no language question.
-    if (/[ऀ-ॿ]/.test(text) && !parseLang(text)) {
-      return startQuestions(jid, number, "hi");
-    }
-    return say(jid, number, T.chooseLang);
+    return say(jid, number, T.welcome);
   }
 
   const before = rec.status;
 
-  if (rec.status === "ASK_LANG") {
-    const lang = text ? parseLang(text) : null;
-    if (lang) return startQuestions(jid, number, lang);
-    const misses = (langMisses.get(number) || 0) + 1;
-    langMisses.set(number, misses);
-    if (misses >= 2 || /[ऀ-ॿ]/.test(text)) return startQuestions(jid, number, "hi");
-    return say(jid, number, T.langAgain);
+  if (rec.status === "ASK_OPEN" || rec.status === "DECLINED") {
+    const yn = text ? parseYesNo(text) : null;
+    if (yn === "yes") return startQuestions(jid, number);
+    if (rec.status === "DECLINED") {
+      if (text) await alerts.message(rec, text);
+      return; // said no earlier; only a clear yes restarts
+    }
+    if (yn === "no") {
+      await sheets.upsert(number, { status: "DECLINED" });
+      return say(jid, number, T.declined);
+    }
+    if (text && looksLikeQuestion(text)) {
+      await alerts.message(rec, text);
+      return say(jid, number, `${T.question}\n\nक्या आप अपना स्टोर खोलना चाहते हैं?\n👉 *1* हाँ   *2* नहीं`);
+    }
+    if (loopGuard.recordOutcome(number, before, before, text)) {
+      await sheets.upsert(number, { status: "MUTED", notes: "same reply again and again (bot?)" });
+      return;
+    }
+    return say(jid, number, T.pickYesNo);
   }
-
-  const lang = rec.language === "en" ? "en" : "hi";
 
   if (rec.status === "DONE") {
     if (text) await alerts.message(rec, text);
     const last = lastAfterReply.get(number) || 0;
     if (Date.now() - last >= cfg.DONE_REPLY_EVERY_MS) {
       lastAfterReply.set(number, Date.now());
-      return say(jid, number, T[lang].after);
+      return say(jid, number, T.after);
     }
     return;
   }
@@ -184,27 +192,36 @@ async function handleDM(sock, msg) {
   if (!STEPS.includes(rec.status)) return; // unknown status typed by hand: leave it
 
   const step = rec.status;
-  if (!text) return say(jid, number, `${T[lang].media}\n\n${question(lang, step)}`);
+  if (!text) return say(jid, number, `${T.media}\n\n${QUESTION[step]}`);
 
   if (looksLikeQuestion(text)) {
     await alerts.message(rec, text);
-    return say(jid, number, `${T[lang].question}\n\n${question(lang, step)}`);
+    return say(jid, number, `${T.question}\n\n${QUESTION[step]}`);
   }
 
-  let value;
-  if (CHOICE_MAX[step]) {
-    const n = parseChoice(step, text);
-    if (!n) {
-      if (loopGuard.recordOutcome(number, before, before, text)) {
-        await sheets.upsert(number, { status: "MUTED", notes: "same reply again and again (bot?)" });
-        return;
-      }
-      return say(jid, number, `${T[lang].pickNumber(CHOICE_MAX[step])}\n\n${question(lang, step)}`);
-    }
-    value = step === "ASK_CATEGORY" ? CATEGORIES.hi[n - 1] : n === 1 ? "yes" : "no";
+  let value = null;
+  let retry = null;
+  if (YES_NO.has(step)) {
+    value = parseYesNo(text);
+    retry = T.pickYesNo;
+  } else if (step === "ASK_REACH") {
+    const n = parseReach(text);
+    value = n ? REACH[n - 1] : null;
+    retry = T.pickNumber(4);
+  } else if (step === "ASK_EMAIL") {
+    value = parseEmail(text);
+    retry = T.badEmail;
   } else {
-    if (!usableText(text)) return say(jid, number, `${T[lang].tooShort}\n\n${question(lang, step)}`);
-    value = text.slice(0, 120);
+    value = usableText(text) ? text.slice(0, 160) : null;
+    retry = T.tooShort;
+  }
+
+  if (!value) {
+    if (loopGuard.recordOutcome(number, before, before, text)) {
+      await sheets.upsert(number, { status: "MUTED", notes: "same reply again and again (bot?)" });
+      return;
+    }
+    return say(jid, number, `${retry}\n\n${QUESTION[step]}`);
   }
 
   const next = STEPS[STEPS.indexOf(step) + 1] || "DONE";
@@ -214,17 +231,10 @@ async function handleDM(sock, msg) {
   loopGuard.recordOutcome(number, before, next, text);
 
   if (next === "DONE") {
-    await say(jid, number, T[lang].done(rec.owner_name || "", rec.shop_name || ""));
+    await say(jid, number, T.done(rec.owner_name || "", rec.shop_name || ""));
     return alerts.newSeller(rec);
   }
-  return say(jid, number, question(lang, next));
-}
-
-async function startQuestions(jid, number, lang) {
-  langMisses.delete(number);
-  await sheets.upsert(number, { language: lang, status: "ASK_SHOP" });
-  await say(jid, number, T[lang].pitch);
-  return say(jid, number, T[lang].shop);
+  return say(jid, number, QUESTION[next]);
 }
 
 // An ad click arrives as an empty placeholder; the text follows from the
@@ -257,10 +267,10 @@ async function handleOwnMessage(msg) {
   return true;
 }
 
-// Every 10 minutes: people who stopped halfway, after they answered at least one question.
+// Every 10 minutes: people who stopped halfway, after they gave at least their name.
 function checkPartials(now = Date.now()) {
   for (const rec of sheets.all()) {
-    if (!STEPS.includes(rec.status) || rec.status === "ASK_SHOP" || rec.alerted) continue;
+    if (!STEPS.includes(rec.status) || rec.status === "ASK_OWNER" || rec.alerted) continue;
     const last = Date.parse(String(rec.updated_at).replace(" ", "T") + ":00+05:30");
     if (Number.isFinite(last) && now - last >= cfg.PARTIAL_AFTER_MS) {
       sheets.upsert(rec.number, { alerted: "partial" });
@@ -270,9 +280,9 @@ function checkPartials(now = Date.now()) {
 }
 
 function _reset() {
-  langMisses.clear(); lastAfterReply.clear();
+  lastAfterReply.clear();
   for (const t of placeholderTimers.values()) clearTimeout(t);
   placeholderTimers.clear();
 }
 
-module.exports = { handleDM, handlePlaceholder, handleOwnMessage, checkPartials, parseChoice, parseLang, isStop, _reset };
+module.exports = { handleDM, handlePlaceholder, handleOwnMessage, checkPartials, parseYesNo, parseReach, parseEmail, isStop, _reset };

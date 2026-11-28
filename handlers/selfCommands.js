@@ -33,6 +33,7 @@ async function handleSelf(text) {
       `✅ दुकानें जुड़ीं: ${by("DONE")}\n` +
       `⏳ बीच में: ${inFlow}\n` +
       `🙋 आप खुद बात कर रहे: ${by("HUMAN")}\n` +
+      `🙅 मना किया: ${by("DECLINED")}\n` +
       `🚫 STOP: ${by("OPTED_OUT")}\n` +
       `बॉट: ${state.paused() ? "रुका हुआ (PAUSE)" : "चालू"}`
     );
