@@ -1,6 +1,6 @@
 {
   "name": "baniya-store-bot",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "description": "WhatsApp bot that signs up Indore kirana sellers for Baniya Store (baniya.store) from click-to-WhatsApp ads",
   "main": "index.js",
   "scripts": {

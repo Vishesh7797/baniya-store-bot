@@ -215,3 +215,11 @@ test("one reminder to people who never answered the welcome, daytime only", { ti
   await say("1");
   assert.equal(sheets.get(SELLER).status, "ASK_OWNER");
 });
+
+test("Sheet timestamps without a leading zero still parse", () => {
+  const a = sheets.parseStamp("2026-11-29 7:52");
+  const b = sheets.parseStamp("2026-11-29 07:52");
+  assert.ok(Number.isFinite(a));
+  assert.equal(a, b);
+  assert.equal(new Date(a).toISOString(), "2026-11-29T02:22:00.000Z");
+});

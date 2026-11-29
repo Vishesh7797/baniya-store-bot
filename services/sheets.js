@@ -142,4 +142,11 @@ async function flush() {
 
 const connected = () => !!api;
 
-module.exports = { connected, init, get, all, upsert, logMessage, flush, istStamp, HEADER };
+// "2026-11-29 7:52" or "2026-11-29 07:52" (the Sheet drops the leading zero) -> ms
+function parseStamp(v) {
+  const m = /^(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2}):(\d{2})/.exec(String(v || "").trim());
+  if (!m) return NaN;
+  return Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) - 5.5 * 3600e3;
+}
+
+module.exports = { parseStamp, connected, init, get, all, upsert, logMessage, flush, istStamp, HEADER };

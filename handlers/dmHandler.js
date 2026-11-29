@@ -271,7 +271,7 @@ async function handleOwnMessage(msg) {
 function checkPartials(now = Date.now()) {
   for (const rec of sheets.all()) {
     if (!STEPS.includes(rec.status) || rec.status === "ASK_OWNER" || rec.alerted) continue;
-    const last = Date.parse(String(rec.updated_at).replace(" ", "T") + ":00+05:30");
+    const last = sheets.parseStamp(rec.updated_at);
     if (Number.isFinite(last) && now - last >= cfg.PARTIAL_AFTER_MS) {
       sheets.upsert(rec.number, { alerted: "partial" });
       alerts.partial(rec);
@@ -287,7 +287,7 @@ function checkNudges(now = Date.now()) {
   let n = 0;
   for (const rec of sheets.all()) {
     if (rec.status !== "ASK_OPEN" || rec.nudged || loopGuard.isBlocked(rec.number)) continue;
-    const last = Date.parse(String(rec.updated_at).replace(" ", "T") + ":00+05:30");
+    const last = sheets.parseStamp(rec.updated_at);
     if (!Number.isFinite(last) || now - last < cfg.NUDGE_AFTER_MS) continue;
     sheets.upsert(rec.number, { nudged: sheets.istStamp(now) }); // marked before sending: never twice
     outbound.send(`${rec.number}@s.whatsapp.net`, { text: T.nudge }, { number: rec.number });
