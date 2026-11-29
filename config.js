@@ -21,6 +21,10 @@ module.exports = {
   // Someone who stops answering halfway is reported as a partial lead
   // after this long (they may still finish later).
   PARTIAL_AFTER_MS: 2 * 60 * 60 * 1000,
+  // Someone who got the welcome but never answered yes/no gets one reminder
+  // after this long, only between 9 AM and 9 PM India time.
+  NUDGE_AFTER_MS: 2 * 60 * 60 * 1000,
+  NUDGE_HOURS: [9, 21],
   // After sign-up, a later message gets the "team will call" line at most
   // this often (the alert goes every time).
   DONE_REPLY_EVERY_MS: 6 * 60 * 60 * 1000,

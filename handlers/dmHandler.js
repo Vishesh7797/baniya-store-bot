@@ -279,10 +279,27 @@ function checkPartials(now = Date.now()) {
   }
 }
 
+// Every 10 minutes: one reminder to people who got the welcome but never
+// answered yes/no (Vishesh, 29 Nov 2026). Once per number, 9 AM to 9 PM IST.
+function checkNudges(now = Date.now()) {
+  const istHour = new Date(now + 5.5 * 3600e3).getUTCHours();
+  if (istHour < cfg.NUDGE_HOURS[0] || istHour >= cfg.NUDGE_HOURS[1] || state.paused()) return 0;
+  let n = 0;
+  for (const rec of sheets.all()) {
+    if (rec.status !== "ASK_OPEN" || rec.nudged || loopGuard.isBlocked(rec.number)) continue;
+    const last = Date.parse(String(rec.updated_at).replace(" ", "T") + ":00+05:30");
+    if (!Number.isFinite(last) || now - last < cfg.NUDGE_AFTER_MS) continue;
+    sheets.upsert(rec.number, { nudged: sheets.istStamp(now) }); // marked before sending: never twice
+    outbound.send(`${rec.number}@s.whatsapp.net`, { text: T.nudge }, { number: rec.number });
+    n++;
+  }
+  return n;
+}
+
 function _reset() {
   lastAfterReply.clear();
   for (const t of placeholderTimers.values()) clearTimeout(t);
   placeholderTimers.clear();
 }
 
-module.exports = { handleDM, handlePlaceholder, handleOwnMessage, checkPartials, parseYesNo, parseReach, parseEmail, isStop, _reset };
+module.exports = { handleDM, handlePlaceholder, handleOwnMessage, checkPartials, checkNudges, parseYesNo, parseReach, parseEmail, isStop, _reset };

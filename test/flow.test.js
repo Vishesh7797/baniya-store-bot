@@ -197,3 +197,21 @@ test("parsers", () => {
   assert.ok(dm.isStop("STOP"));
   assert.ok(!dm.isStop("how do I stop orders at night"));
 });
+
+test("one reminder to people who never answered the welcome, daytime only", { timeout: 60000 }, async () => {
+  await setup();
+  await hello();
+  const t0 = Date.now();
+  // 3 hours later at 1 PM IST-ish: find a daytime instant 3h+ after now
+  let at = t0 + 3 * 3600e3;
+  while (true) { const h = new Date(at + 5.5 * 3600e3).getUTCHours(); if (h >= 10 && h < 20) break; at += 3600e3; }
+  let night = t0 + 3 * 3600e3;
+  while (new Date(night + 5.5 * 3600e3).getUTCHours() !== 23) night += 3600e3;
+  assert.equal(dm.checkNudges(night), 0);
+  assert.equal(dm.checkNudges(at), 1);
+  assert.equal(dm.checkNudges(at + 3600e3), 0);
+  await waitQueue();
+  assert.equal(toSeller().filter(t => /ONDC पर अपना ऑनलाइन स्टोर\* खोलना चाहते/.test(t)).length, 1);
+  await say("1");
+  assert.equal(sheets.get(SELLER).status, "ASK_OWNER");
+});

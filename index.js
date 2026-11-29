@@ -13,7 +13,7 @@ const state = require("./services/state");
 const outbound = require("./utils/outbound");
 const inbound = require("./utils/inbound");
 const { jidToPhone } = require("./utils/parse");
-const { handleDM, handlePlaceholder, handleOwnMessage, checkPartials } = require("./handlers/dmHandler");
+const { handleDM, handlePlaceholder, handleOwnMessage, checkPartials, checkNudges } = require("./handlers/dmHandler");
 const { handleSelf } = require("./handlers/selfCommands");
 const VERSION = require("./package.json").version;
 
@@ -108,7 +108,8 @@ async function main() {
   await sheets.init();
   state.init(path.dirname(AUTH_DIR));
   await connect();
-  setInterval(() => { try { checkPartials(); } catch (e) { console.error("[partials]", e.message); } }, 10 * 60 * 1000);
+  setInterval(() => { try { checkPartials(); } catch (e) { console.error("[partials]", e.message); }
+    try { const n = checkNudges(); if (n) console.log(`[nudge] sent ${n}`); } catch (e) { console.error("[nudge]", e.message); } }, 10 * 60 * 1000);
 
   const app = express();
   app.get("/", (_req, res) => {
