@@ -115,7 +115,7 @@ async function main() {
   app.get("/", (_req, res) => {
     const wa = outbound.isConnected();
     let body = `baniya-store-bot ${wa ? "ok" : "WHATSAPP OFFLINE"} v${VERSION} wa=${wa ? "connected" : "OFFLINE"} ` +
-      `paused=${state.paused() ? "yes" : "no"} dry_run=${cfg.dryRun() ? "on" : "off"} sellers=${sheets.all().length} sheet=${sheets.connected() ? "connected" : "MEMORY ONLY"}`;
+      `paused=${state.paused() ? "yes" : "no"} dry_run=${cfg.dryRun() ? "on" : "off"} sellers=${sheets.all().length} done=${sheets.all().filter(r => r.status === "DONE").length} midway=${sheets.all().filter(r => /^ASK_(OWNER|SHOP|GST|ADDRESS|EMAIL|WA_ORDERS|DELIVERY|REACH)$/.test(r.status)).length} no_reply=${sheets.all().filter(r => r.status === "ASK_OPEN").length} declined=${sheets.all().filter(r => r.status === "DECLINED").length} sheet=${sheets.connected() ? "connected" : "MEMORY ONLY"}`;
     if (!wa && pairingCode) body += `\n\nPAIRING CODE: ${pairingCode}\nWhatsApp > Linked devices > Link a device > Link with phone number instead`;
     else if (!wa && lastQr) body += "\n\nNot linked yet: open /link on this address and scan the QR with the bot phone.";
     res.type("text/plain").send(body);
