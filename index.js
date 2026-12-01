@@ -1,7 +1,8 @@
 require("dotenv").config();
 const {
-  default: makeWASocket, useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion
+  default: makeWASocket, useMultiFileAuthState, DisconnectReason
 } = require("@whiskeysockets/baileys");
+const { resolveWaVersion, reconnectDelayMs } = require("./utils/waVersion");
 const pino = require("pino");
 const qrcode = require("qrcode-terminal");
 const express = require("express");
@@ -34,9 +35,21 @@ function isSelfChat(sock, jid) {
   return ids.includes(String(jid).split("@")[0]) || jidToPhone(jid) === cfg.BOT_PHONE;
 }
 
+let failures = 0; // connection failures in a row, for the reconnect backoff
+
+// A failed start (version lookup, auth folder) is retried with the same backoff.
+function scheduleConnect(ms) {
+  setTimeout(() => connect().catch(e => {
+    failures++;
+    console.error(`[wa] start failed: ${e.message}`);
+    scheduleConnect(reconnectDelayMs(failures));
+  }), ms);
+}
+
 async function connect() {
   const { state: auth, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
-  const { version } = await fetchLatestBaileysVersion();
+  const { version, source } = await resolveWaVersion();
+  console.log(`[wa] WhatsApp Web version ${version ? version.join(".") : "Baileys default"} (${source})`);
   const sock = makeWASocket({ version, auth, logger: pino({ level: "warn" }), markOnlineOnConnect: false });
   outbound.bind(sock);
   sock.ev.on("creds.update", saveCreds);
@@ -60,6 +73,7 @@ async function connect() {
     if (connection === "open") {
       pairingCode = null; lastQr = null;
       outbound.setConnected(true);
+      failures = 0;
       console.log("[wa] connected");
     }
     if (connection === "close") {
@@ -70,10 +84,12 @@ async function connect() {
       if (code === DisconnectReason.loggedOut) {
         console.error("[wa] login is dead (401): clearing it, a new QR will be on /link");
         try { require("fs").rmSync(AUTH_DIR, { recursive: true, force: true }); } catch (e) { console.error("[wa] clear failed:", e.message); }
-        setTimeout(connect, 3000);
+        scheduleConnect(3000);
       } else {
-        console.log(`[wa] disconnected (${code}), reconnecting in 5s`);
-        setTimeout(connect, 5000);
+        failures++;
+        const wait = reconnectDelayMs(failures);
+        console.log(`[wa] disconnected (${code}), reconnecting in ${Math.round(wait / 1000)}s`);
+        scheduleConnect(wait);
       }
     }
   });
